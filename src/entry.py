@@ -1,6 +1,20 @@
+import hashlib
+import hmac
 import json
 from workers import Response, WorkerEntrypoint
 from js import console, fetch, Object, Headers
+
+
+def is_valid_signature(raw_body, signature, secret):
+    """Check the x-signature-sha256 header: hex HMAC-SHA256 of the raw body"""
+    expected = hmac.new(str(secret).encode(), raw_body.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode(), str(signature or "").encode())
+
+
+def slack_escape(value):
+    """Escape Slack control characters, so values can't add mentions or hidden links"""
+    return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request, env):
@@ -8,15 +22,26 @@ class Default(WorkerEntrypoint):
         if request.method != "POST":
             return Response("Method Not Allowed", status=405)
 
+        secret = getattr(self.env, "SECRET_BMC_WEBHOOK", None)
+        if not secret:
+            console.error("SECRET_BMC_WEBHOOK is not set, refusing all webhooks")
+            return Response("Webhook secret not configured", status=500)
+
+        # The signature covers the raw body, so check it before parsing
+        raw_body = await request.text()
+        if not is_valid_signature(raw_body, request.headers.get("x-signature-sha256"), secret):
+            console.error("Rejected webhook with invalid signature")
+            return Response("Unauthorized", status=401)
+
         try:
-            payload = await request.json()
-            console.log("Received webhook payload:", json.dumps(payload, indent=2))
+            payload = json.loads(raw_body)
         except Exception as e:
             console.error("Failed to parse JSON payload:", str(e))
             return Response("Bad Request", status=400)
 
         event_type = payload.get("type", "")
-        data = payload.get("data", {})
+        data = {key: slack_escape(value) for key, value in (payload.get("data") or {}).items()}
+        console.log(f"Received event type: {event_type}")
 
         # Compose Slack message based on event type
         slack_message = None

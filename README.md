@@ -5,6 +5,7 @@ This Cloudflare Worker listens for donation webhook events from Buy Me a Coffee 
 ## Features
 
 - Receives **order.created** events from Buy Me a Coffee webhooks
+- Verifies the `x-signature-sha256` signature, so only Buy Me a Coffee can trigger messages
 - Parses donor name, donation amount, and message from the webhook payload
 - Sends a formatted notification message to Slack using a Slack webhook URL
 - Simple and async implementation following Cloudflare Workers best practices
@@ -22,10 +23,13 @@ This Cloudflare Worker listens for donation webhook events from Buy Me a Coffee 
 Set the following secrets in your Cloudflare Worker environment:
 
 - `SECRET_SLACK_WEBHOOK_URL` — The Slack Incoming Webhook URL
+- `SECRET_BMC_WEBHOOK` — The signing secret of your webhook, shown in the Buy Me a Coffee webhook settings. Without it, the Worker refuses every request.
 
 You can set secrets via the Cloudflare CLI or dashboard, for example:
 
 `wrangler secret put SECRET_SLACK_WEBHOOK_URL`
+
+`wrangler secret put SECRET_BMC_WEBHOOK`
 
 
 ### Deploy
@@ -47,4 +51,4 @@ Configure your Buy Me a Coffee account webhook to send events to your Worker URL
 
 - `entry.py` contains the worker logic
 - Uses Cloudflare Workers Python runtime style with async fetch calls
-- Logs incoming requests and errors for easier troubleshooting
+- Logs event types and errors for easier troubleshooting, but no donor data
